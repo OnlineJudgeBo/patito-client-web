@@ -98,13 +98,18 @@
                 </div>
 
                 <div class="ml-2 mx-auto rounded">
+                    <?php require __DIR__ . "/../Modules/StatementPdf.php"; ?>
+
+                    <?php if ($statementPdf === "" || trim($problem["description"] ?? "") !== ""): ?>
                     <div class="mb-4">
                         <h2 class="text-xl font-bold tracking-tight text-black mb-1">Descripción</h2>
                         <div class="text-gray-600 bg-gray-100 text-gray-800 p-4">
                             <?php echo $problem["description"] ?>
                         </div>
                     </div>
+                    <?php endif; ?>
 
+                    <?php if ($statementPdf === "" || trim(($problem["input"] ?? "") . ($problem["output"] ?? "")) !== ""): ?>
                     <div class="mb-4">
                         <h3 class="text-xl font-bold tracking-tight text-black mb-1">Entrada</h3>
                         <div class="text-gray-600 bg-gray-100 text-gray-800 p-4">
@@ -118,6 +123,7 @@
                             <?php echo $problem["output"] ?>
                         </div>
                     </div>
+                    <?php endif; ?>
 
                     <div class="grid grid-cols-1 gap-4">
                         <div>
