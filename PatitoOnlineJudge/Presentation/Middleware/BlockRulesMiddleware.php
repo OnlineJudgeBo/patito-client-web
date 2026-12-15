@@ -39,7 +39,7 @@ class BlockRulesMiddleware
     }
 
     // An address or an IPv4 CIDR range such as 190.129.0.0/16.
-    private static function ipMatches(string $ip, string $rule): bool
+    public static function ipMatches(string $ip, string $rule): bool
     {
         if ($rule === $ip) {
             return true;
