@@ -8,6 +8,7 @@ use PatitoOnlineJudge\Infrastructure\Logger\Logger;
 use PatitoOnlineJudge\Presentation\Middleware\AuthMiddleware;
 use PatitoOnlineJudge\Presentation\Middleware\BlockRulesMiddleware;
 use PatitoOnlineJudge\Presentation\Middleware\ExamLabMiddleware;
+use PatitoOnlineJudge\Presentation\Middleware\SessionKickMiddleware;
 
 require __DIR__ . '/Routing/Router.php';
 require_once __DIR__ . '/../vendor/autoload.php';
@@ -21,6 +22,7 @@ if (file_exists($envPath . '/.env.local')) {
 }
 $dotenv->load();
 (new BlockRulesMiddleware())->handle();
+(new SessionKickMiddleware())->handle();
 (new ExamLabMiddleware())->handle();
 
 $environment = $_SERVER['APP_ENV'] ?? $_ENV['APP_ENV'] ?? 'production';
