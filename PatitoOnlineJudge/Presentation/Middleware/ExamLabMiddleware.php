@@ -46,9 +46,10 @@ class ExamLabMiddleware
         // A Docker address means nginx did not get the real client IP (see nginx.conf set_real_ip_from):
         // blocking it would lock out the whole lab, so it is let through like the API's monitor ignores it.
         $unknownIp = BlockRulesMiddleware::ipMatches($ip, '172.16.0.0/12');
+        $device = self::device();
 
         if ($allowed && !$unknownIp && !self::allows($allowed, $ip)) {
-            $this->countAttempt($cid, $siteId, $userId, $ip, 'outside_lab');
+            $this->countAttempt($cid, $siteId, $userId, $ip, $device, 'outside_lab');
             $this->refuse(
                 'No puedes ingresar desde esta computadora. El examen solo se puede dar desde: ' . implode(', ', $allowed),
                 $ip
@@ -60,7 +61,6 @@ class ExamLabMiddleware
         }
 
         try {
-            $device = $this->device();
             $this->db->prepare(
                 "INSERT IGNORE INTO exam_session (contest_id, site_id, user_id, device, ip, started_at, last_seen)
                  VALUES (:cid, :site, :user, :device, :ip, NOW(), NOW())"
@@ -81,7 +81,7 @@ class ExamLabMiddleware
             return;
         }
 
-        $this->countAttempt($cid, $siteId, $userId, $ip, 'other_session');
+        $this->countAttempt($cid, $siteId, $userId, $ip, $device, 'other_session');
         $this->refuse(
             'Ya estás dando este examen en otra computadora (IP ' . $session['ip'] . '). Solo se permite una sesión por estudiante.',
             $ip
@@ -104,7 +104,7 @@ class ExamLabMiddleware
     }
 
     // One random id per browser, kept across logout/login so the same computer is never locked out.
-    private function device(): string
+    public static function device(): string
     {
         $device = $_COOKIE[self::DEVICE_COOKIE] ?? '';
         if (!preg_match('/^[a-f0-9]{32}$/', $device)) {
@@ -121,14 +121,15 @@ class ExamLabMiddleware
         return $device;
     }
 
-    private function countAttempt(int $cid, int $siteId, string $userId, string $ip, string $reason)
+    // The device is kept so staff can log that browser out from the monitor (SessionKickMiddleware).
+    private function countAttempt(int $cid, int $siteId, string $userId, string $ip, string $device, string $reason)
     {
         try {
             $this->db->prepare(
-                "INSERT INTO exam_event (contest_id, site_id, user_id, ip, reason, attempts, first_at, last_at)
-                 VALUES (:cid, :site, :user, :ip, :reason, 1, NOW(), NOW())
-                 ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_at = NOW()"
-            )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':ip' => $ip, ':reason' => $reason]);
+                "INSERT INTO exam_event (contest_id, site_id, user_id, ip, reason, device, attempts, first_at, last_at)
+                 VALUES (:cid, :site, :user, :ip, :reason, :device, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_at = NOW(), device = VALUES(device)"
+            )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':ip' => $ip, ':reason' => $reason, ':device' => $device]);
         } catch (\Throwable $e) {
             // exam_event not created yet: the student is still refused
         }
