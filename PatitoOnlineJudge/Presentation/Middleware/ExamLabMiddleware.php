@@ -4,10 +4,19 @@ namespace PatitoOnlineJudge\Presentation\Middleware;
 
 use PatitoOnlineJudge\Config\DatabaseConnector;
 
-// While a contest marked as real exam (contest.is_exam) is running and has lab IPs (exam_lab_ips),
-// every page of that contest (any request with cid) only opens from those IPs. Staff are never blocked.
+// While a contest marked as real exam (contest.is_exam) is running, every page of that contest (any
+// request with cid) is guarded:
+// - with lab IPs (exam_lab_ips), only those IPs get in;
+// - each student is tied to the first browser they opened the exam in (exam_session); another browser
+//   gets a red notice until staff release the student from the exam monitor.
+// Each refused attempt is counted in exam_event for the monitor. Staff are never blocked. The tables
+// are created by the admin API on startup; while they are missing only the lab check applies.
 class ExamLabMiddleware
 {
+    private const DEVICE_COOKIE = 'exam_device';
+
+    private $db;
+
     public function handle()
     {
         $cid = (int) ($_GET['cid'] ?? $_POST['cid'] ?? 0);
@@ -16,27 +25,67 @@ class ExamLabMiddleware
         }
 
         try {
-            $statement = (new DatabaseConnector())->getConnection()->prepare(
+            $this->db = (new DatabaseConnector())->getConnection();
+            $statement = $this->db->prepare(
                 "SELECT exam_lab_ips FROM contest
                  WHERE contest_id = :cid AND is_exam = 1 AND :now BETWEEN start_time AND end_time"
             );
             $statement->execute([':cid' => $cid, ':now' => date('Y-m-d H:i:s')]);
-            $labIps = (string) $statement->fetchColumn();
+            $labIps = $statement->fetchColumn();
         } catch (\Throwable $e) {
             return; // columns missing or database down: the contest pages report their own errors
         }
+        if ($labIps === false) {
+            return; // not an exam, or not running
+        }
 
-        $allowed = self::split($labIps);
+        $userId = (string) ($_SESSION['user_id'] ?? '');
+        $siteId = (int) ($_SERVER['SITE_ID'] ?? 0);
         $ip = $_SERVER['REMOTE_ADDR'] ?? '';
+        $allowed = self::split((string) $labIps);
         // A Docker address means nginx did not get the real client IP (see nginx.conf set_real_ip_from):
         // blocking it would lock out the whole lab, so it is let through like the API's monitor ignores it.
-        if (!$allowed || self::allows($allowed, $ip) || BlockRulesMiddleware::ipMatches($ip, '172.16.0.0/12')) {
+        $unknownIp = BlockRulesMiddleware::ipMatches($ip, '172.16.0.0/12');
+
+        if ($allowed && !$unknownIp && !self::allows($allowed, $ip)) {
+            $this->countAttempt($cid, $siteId, $userId, $ip, 'outside_lab');
+            $this->refuse(
+                'No puedes ingresar desde esta computadora. El examen solo se puede dar desde: ' . implode(', ', $allowed),
+                $ip
+            );
+        }
+
+        if ($userId === '') {
             return;
         }
 
-        http_response_code(403);
-        $this->render($cid, $ip, $allowed);
-        exit;
+        try {
+            $device = $this->device();
+            $this->db->prepare(
+                "INSERT IGNORE INTO exam_session (contest_id, site_id, user_id, device, ip, started_at, last_seen)
+                 VALUES (:cid, :site, :user, :device, :ip, NOW(), NOW())"
+            )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':device' => $device, ':ip' => $ip]);
+            $statement = $this->db->prepare(
+                "SELECT device, ip FROM exam_session WHERE contest_id = :cid AND site_id = :site AND user_id = :user"
+            );
+            $statement->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId]);
+            $session = $statement->fetch(\PDO::FETCH_ASSOC);
+        } catch (\Throwable $e) {
+            return; // exam_session not created yet
+        }
+
+        if (!$session || hash_equals((string) $session['device'], $device)) {
+            $this->db->prepare(
+                "UPDATE exam_session SET ip = :ip, last_seen = NOW() WHERE contest_id = :cid AND site_id = :site AND user_id = :user"
+            )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':ip' => $ip]);
+            return;
+        }
+
+        $this->countAttempt($cid, $siteId, $userId, $ip, 'other_session');
+        $this->refuse(
+            'Ya estás dando este examen en otra computadora (IP ' . $session['ip'] . '). Solo se permite una sesión por estudiante.',
+            $ip
+        );
     }
 
     public static function split(string $labIps): array
@@ -54,6 +103,37 @@ class ExamLabMiddleware
         return false;
     }
 
+    // One random id per browser, kept across logout/login so the same computer is never locked out.
+    private function device(): string
+    {
+        $device = $_COOKIE[self::DEVICE_COOKIE] ?? '';
+        if (!preg_match('/^[a-f0-9]{32}$/', $device)) {
+            $device = bin2hex(random_bytes(16));
+            setcookie(self::DEVICE_COOKIE, $device, [
+                'expires' => time() + 7 * 86400,
+                'path' => '/',
+                'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+            $_COOKIE[self::DEVICE_COOKIE] = $device;
+        }
+        return $device;
+    }
+
+    private function countAttempt(int $cid, int $siteId, string $userId, string $ip, string $reason)
+    {
+        try {
+            $this->db->prepare(
+                "INSERT INTO exam_event (contest_id, site_id, user_id, ip, reason, attempts, first_at, last_at)
+                 VALUES (:cid, :site, :user, :ip, :reason, 1, NOW(), NOW())
+                 ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_at = NOW()"
+            )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':ip' => $ip, ':reason' => $reason]);
+        } catch (\Throwable $e) {
+            // exam_event not created yet: the student is still refused
+        }
+    }
+
     private function isStaff(): bool
     {
         foreach (['Administrador', 'Docente', 'Auxiliar'] as $role) {
@@ -64,10 +144,10 @@ class ExamLabMiddleware
         return false;
     }
 
-    private function render(int $cid, string $ip, array $allowed)
+    private function refuse(string $reason, string $ip)
     {
+        http_response_code(403);
         $e = fn($text) => htmlspecialchars($text, ENT_QUOTES, 'UTF-8');
-        $lab = implode(', ', array_map($e, $allowed));
         echo <<<HTML
 <!doctype html>
 <html lang="es">
@@ -89,15 +169,16 @@ class ExamLabMiddleware
 <div class="box">
   <div class="alert">
     <h1>Este concurso está en modo examen</h1>
-    <p>No puedes ingresar desde esta computadora. El examen solo se puede dar desde: <code>{$lab}</code></p>
+    <p>{$e($reason)}</p>
     <p>Tu IP: <code>{$e($ip)}</code></p>
-    <p>Si es un error, contacta con el administrador del examen.</p>
+    <p>Si es un error, contacta con el administrador o docente del examen.</p>
   </div>
   <p><a href="contest.php">Volver a concursos</a> · <a href="logout.php">Cerrar sesión</a></p>
 </div>
 </body>
 </html>
 HTML;
+        exit;
     }
 }
 
@@ -106,6 +187,7 @@ if (PHP_SAPI === 'cli' && realpath($argv[0] ?? '') === __FILE__) {
     require_once __DIR__ . '/BlockRulesMiddleware.php';
     $lab = ExamLabMiddleware::split("192.168.1.3, 10.0.0.0/24\n 200.1.2.3");
     assert($lab === ['192.168.1.3', '10.0.0.0/24', '200.1.2.3']);
+    assert(ExamLabMiddleware::split('') === []);
     assert(ExamLabMiddleware::allows($lab, '192.168.1.3'));
     assert(ExamLabMiddleware::allows($lab, '10.0.0.77'));
     assert(!ExamLabMiddleware::allows($lab, '192.168.1.10'));
