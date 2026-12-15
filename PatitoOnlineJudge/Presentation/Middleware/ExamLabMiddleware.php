@@ -66,7 +66,7 @@ class ExamLabMiddleware
                  VALUES (:cid, :site, :user, :device, :ip, NOW(), NOW())"
             )->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId, ':device' => $device, ':ip' => $ip]);
             $statement = $this->db->prepare(
-                "SELECT device, ip FROM exam_session WHERE contest_id = :cid AND site_id = :site AND user_id = :user"
+                "SELECT device, ip, started_at FROM exam_session WHERE contest_id = :cid AND site_id = :site AND user_id = :user"
             );
             $statement->execute([':cid' => $cid, ':site' => $siteId, ':user' => $userId]);
             $session = $statement->fetch(\PDO::FETCH_ASSOC);
@@ -83,7 +83,10 @@ class ExamLabMiddleware
 
         $this->countAttempt($cid, $siteId, $userId, $ip, $device, 'other_session');
         $this->refuse(
-            'Ya estás dando este examen en otra computadora (IP ' . $session['ip'] . '). Solo se permite una sesión por estudiante.',
+            // A lab shares one public IP, so the same IP here is normal: the browser is what differs.
+            'Este examen ya se abrió con tu cuenta en otra computadora o navegador (desde las '
+                . date('H:i', strtotime($session['started_at'])) . ', IP ' . $session['ip'] . '). '
+                . 'Solo se permite un navegador por estudiante: otro navegador, una ventana de incógnito o borrar las cookies cuentan como otra computadora.',
             $ip
         );
     }
