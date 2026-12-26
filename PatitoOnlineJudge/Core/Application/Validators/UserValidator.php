@@ -22,7 +22,16 @@ class UserValidator
         $this->validateUsername($userData->userId);
         $this->validateUsernameNotEmpty($userData->userId);
         $this->validateUsernameUniqueness($userData->userId);
+        $this->validateNotReserved($userData->userId);
         $this->validateEmailUnique($userData->email);
+    }
+
+    // Placeholders of hidden usernames and the hidden names themselves (user_rename) are never given out.
+    private function validateNotReserved($userId)
+    {
+        if (stripos((string)$userId, 'oculto_') === 0 || $this->userRepository->isHiddenName($userId)) {
+            throw new ApplicationException("Ese nombre de usuario no está disponible. Elige otro.");
+        }
     }
 
     public function validateProfileToUpdate(UserDomainObject $userData)
@@ -42,6 +51,8 @@ class UserValidator
         if (!preg_match('/^[A-Za-z0-9_]{3,20}$/', (string)$newUserId)) {
             throw new ApplicationException("El nombre de usuario debe tener de 3 a 20 caracteres: letras, números o guion bajo.");
         }
+
+        $this->validateNotReserved($newUserId);
 
         if ($this->userRepository->isUserIdTaken($newUserId, $currentUserId)) {
             throw new ApplicationException("El nombre de usuario {$newUserId} ya está en uso.");

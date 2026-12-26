@@ -29,6 +29,10 @@ class LoginService implements ILoginService
     public function authenticateUser($username, $password)
     {
         $user = $this->loginRepository->getUser($username, $this->site_id);
+        if (empty($user) && ($hidden = $this->loginRepository->getHiddenAccount($username))) {
+            // A hidden username logs in to its placeholder account, where it must choose a new name.
+            $user = $this->loginRepository->getUser($hidden, $this->site_id);
+        }
 
         if (!empty($user)) {
             $authService = new AuthService();
@@ -151,6 +155,48 @@ class LoginService implements ILoginService
         }
     }
 
+    // The owner of a hidden username chooses a new one (UserNameMiddleware). Returns the new user id.
+    public function chooseNewUserId($userId, $newUserId)
+    {
+        $pending = $this->loginRepository->getPendingRename($userId);
+        if (!$pending) {
+            throw new \Exception("Tu nombre de usuario no necesita cambios.");
+        }
+        $newUserId = trim((string)$newUserId);
+        if (strcasecmp($newUserId, $pending['old_user_id']) === 0) {
+            throw new \Exception("Ese nombre de usuario no está disponible. Elige otro.");
+        }
+        $this->userValidator->validateNewUserId($newUserId, $userId);
+        $this->loginRepository->renameUser($userId, $newUserId, $this->site_id);
+
+        // The nick comes back unless it repeated the hidden name.
+        $oldNick = (string)$pending['old_nick'];
+        $nick = $oldNick === '' || stripos($oldNick, $pending['old_user_id']) !== false ? $newUserId : $oldNick;
+        $this->loginRepository->updateNick($newUserId, $nick);
+        $this->reissueSession($newUserId);
+
+        $profile = $this->loginRepository->getUserProfile($newUserId, $this->site_id);
+        if (!empty($profile['email'])) {
+            try {
+                (new MailService())->sendNameChangedEmail($profile['email'], $newUserId);
+            } catch (\Throwable $e) {
+                error_log('Name changed email failed: ' . $e->getMessage());
+            }
+        }
+        return $newUserId;
+    }
+
+    private function reissueSession($userId)
+    {
+        $this->startUserSession($this->loginRepository->getUser($userId, $this->site_id));
+        // Old tokens carry the old id as "sub"; reissue them so the admin UI / IDE keep working.
+        $tokens = $this->jwtService->generateTokens($userId, $this->loginRepository->getAdminPrivilege($userId, $this->site_id));
+        $isSecureRequest = $this->isSecureRequest();
+        setcookie('accessToken', $tokens["accessToken"], 0, '/', '', $isSecureRequest, false);
+        setcookie('refreshToken', $tokens["refreshToken"], 0, '/', '', $isSecureRequest, false);
+        setcookie('user_id', $userId, 0, '/', '', $isSecureRequest, false);
+    }
+
     public function updateUserProfile($userId, UserDomainObject $user) {
         if (!empty($user->password)) {
             $userEmail = $this->getMe($userId);
@@ -164,13 +210,7 @@ class LoginService implements ILoginService
             $this->loginRepository->renameUser($userId, $newUserId, $this->site_id);
             $userId = $newUserId;
             $user->userId = $newUserId;
-            $this->startUserSession($this->loginRepository->getUser($userId, $this->site_id));
-            // Old tokens carry the old id as "sub"; reissue them so the admin UI / IDE keep working.
-            $tokens = $this->jwtService->generateTokens($userId, $this->loginRepository->getAdminPrivilege($userId, $this->site_id));
-            $isSecureRequest = $this->isSecureRequest();
-            setcookie('accessToken', $tokens["accessToken"], 0, '/', '', $isSecureRequest, false);
-            setcookie('refreshToken', $tokens["refreshToken"], 0, '/', '', $isSecureRequest, false);
-            setcookie('user_id', $userId, 0, '/', '', $isSecureRequest, false);
+            $this->reissueSession($userId);
         }
 
         $this->loginRepository->updateUserProfile($userId, $user, $this->site_id);

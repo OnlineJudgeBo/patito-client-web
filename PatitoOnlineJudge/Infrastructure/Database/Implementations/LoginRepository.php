@@ -244,6 +244,9 @@ class LoginRepository extends BaseRepository implements ILoginRepository
         'custom_input' => 'user_id',
         'loginlog' => 'user_id',
         'online_history' => 'user_id',
+        'exam_session' => 'user_id',
+        'exam_event' => 'user_id',
+        'exam_action' => 'user_id',
         'academic.course' => 'created_by_user_id',
         'academic.course_user' => 'user_id',
         'academic.course_assignment' => 'created_by_user_id',
@@ -265,9 +268,14 @@ class LoginRepository extends BaseRepository implements ILoginRepository
                 throw new \Exception("El usuario {$old_user_id} no existe en este sitio.");
             }
 
-            foreach (self::RENAME_USER_TABLES as $table => $column) {
+            // A hidden username (user_rename, created by the admin API) is settled by any rename of its account.
+            $tables = self::RENAME_USER_TABLES + ['user_rename' => null];
+            foreach ($tables as $table => $column) {
+                $sql = $column === null
+                    ? "UPDATE user_rename SET new_user_id = :new_user_id, renamed_at = NOW() WHERE user_id = :old_user_id AND renamed_at IS NULL"
+                    : "UPDATE {$table} SET {$column} = :new_user_id WHERE {$column} = :old_user_id";
                 try {
-                    $this->pdo->prepare("UPDATE {$table} SET {$column} = :new_user_id WHERE {$column} = :old_user_id")->execute($params);
+                    $this->pdo->prepare($sql)->execute($params);
                 } catch (\PDOException $e) {
                     // 1146 no such table / 1049 unknown database: deployments without the academic schema.
                     if (!in_array($e->errorInfo[1] ?? 0, [1146, 1049], true)) {
@@ -282,6 +290,41 @@ class LoginRepository extends BaseRepository implements ILoginRepository
         } finally {
             $this->pdo->exec("SET FOREIGN_KEY_CHECKS = 1");
         }
+    }
+
+    // Hidden usernames (user_rename): an administrator renamed the account to a placeholder until its owner
+    // chooses a new name. The table is created by the admin API; while it is missing nothing is hidden.
+    private function userRename($sql, $userId)
+    {
+        try {
+            $stmt = $this->pdo->prepare($sql);
+            $stmt->execute([':user_id' => $userId]);
+            return $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        } catch (\PDOException $e) {
+            return null;
+        }
+    }
+
+    public function getHiddenAccount($old_user_id)
+    {
+        $row = $this->userRename("SELECT user_id FROM user_rename WHERE old_user_id = :user_id AND renamed_at IS NULL LIMIT 1", $old_user_id);
+        return $row['user_id'] ?? null;
+    }
+
+    public function getPendingRename($user_id)
+    {
+        return $this->userRename("SELECT old_user_id, old_nick, reason FROM user_rename WHERE user_id = :user_id AND renamed_at IS NULL LIMIT 1", $user_id);
+    }
+
+    // Names taken away stay reserved, so nobody registers them again.
+    public function isHiddenName($user_id)
+    {
+        return $this->userRename("SELECT 1 AS hidden FROM user_rename WHERE old_user_id = :user_id LIMIT 1", $user_id) !== null;
+    }
+
+    public function updateNick($user_id, $nick)
+    {
+        $this->pdo->prepare("UPDATE user_profiles SET nick = :nick WHERE user_id = :user_id")->execute([':nick' => $nick, ':user_id' => $user_id]);
     }
 
     public function updateUserProfile($user_id, UserDomainObject $userData, $site_id)

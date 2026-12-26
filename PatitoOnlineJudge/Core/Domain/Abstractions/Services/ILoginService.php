@@ -14,4 +14,5 @@ interface ILoginService
     public function updatePasswordByToken($password, $token);
     public function getMe($userId);
     public function updateUserProfile($userId, UserDomainObject $user);
+    public function chooseNewUserId($userId, $newUserId);
 }

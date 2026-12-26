@@ -40,4 +40,12 @@ interface ILoginRepository
     public function isUserIdTaken($user_id, $except_user_id);
 
     public function renameUser($old_user_id, $new_user_id, $site_id);
+
+    public function getHiddenAccount($old_user_id);
+
+    public function getPendingRename($user_id);
+
+    public function isHiddenName($user_id);
+
+    public function updateNick($user_id, $nick);
 }
