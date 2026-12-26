@@ -1,7 +1,8 @@
 <?php
 $className = "block text-sm md:text-xl text-white hover:text-yellow-400 rounded-md px-3 py-2";
 if (isset($_SESSION['user_id'])) {
-    $menuUserId = htmlspecialchars((string)$_SESSION['user_id'], ENT_QUOTES, 'UTF-8');
+    // oculto_NNNNNN: an admin hid this name (UserNameMiddleware) until the user picks a new one
+    $menuUserId = str_starts_with((string)$_SESSION['user_id'], 'oculto_') ? 'Usuario oculto' : htmlspecialchars((string)$_SESSION['user_id'], ENT_QUOTES, 'UTF-8');
 ?>
     <a href="userInfo.php" class="<?php echo $className; ?>">
         <span class="block">Perfil</span>
