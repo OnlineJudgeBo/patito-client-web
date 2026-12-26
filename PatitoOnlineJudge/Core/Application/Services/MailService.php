@@ -47,6 +47,20 @@ class MailService implements IMailService
         });
     }
 
+    public function sendNameChangedEmail($email, $newUserId)
+    {
+        $safe = htmlspecialchars($newUserId, ENT_QUOTES, 'UTF-8');
+        $this->mailer->Subject = 'Tu nuevo nombre de usuario';
+        $this->mailer->CharSet = 'UTF-8';
+        $this->mailer->AddAddress($email);
+        $this->mailer->Body = "<div style='font-family: Arial, sans-serif; color: #333; max-width: 600px; margin: auto;'>
+            <p>Hola {$safe}:</p>
+            <p>Listo, tu nombre de usuario ahora es <b>{$safe}</b>. Desde hoy inicia sesión con ese nombre (o con tu correo); tu contraseña es la misma.</p>
+            <p>Tu cuenta vuelve a estar visible y ya puedes enviar soluciones.</p>
+        </div>";
+        $this->mailer->Send();
+    }
+
     public function sendRecoveryPasswordEmail($email, $encodePassword, $userId)
     {
         $this->mailer->AddAddress($email);
