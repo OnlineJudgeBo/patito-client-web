@@ -243,7 +243,7 @@ class LoginRepository extends BaseRepository implements ILoginRepository
         'news' => 'user_id',
         'custom_input' => 'user_id',
         'loginlog' => 'user_id',
-        'online_history' => 'user_id',
+        // online_history left out: one row per page view, no user_id index (full scan, times out).
         'exam_session' => 'user_id',
         'exam_event' => 'user_id',
         'exam_action' => 'user_id',
