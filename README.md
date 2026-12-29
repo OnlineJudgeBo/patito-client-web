@@ -1,153 +1,157 @@
-# Cliente web de Patito Online Judge
+# Patito Online Judge web client
 
-Esta es la web que usan los estudiantes: problemas, concursos, envíos, rankings, perfil e inicio de sesión. Está escrita en PHP.
+English · [Español](README.es.md)
 
-## Inicio Rapido
+This is the website students use: problems, contests, submissions, rankings, profile and login. It is written in PHP and runs at <https://jv.umsa.bo>.
+
+## Quick start
 
 ```bash
 docker compose -f docker/compose.yml up --build
 ```
 
-Abre <http://localhost:8082/oj/>.
+Open <http://localhost:8082/oj/>.
 
-El contenedor usa `docker/.env.example`. Para montar otro archivo:
+The container uses `docker/.env.example`. To mount another file:
 
 ```bash
-PATITO_STARTER_ENV_FILE=./mi-entorno.env \
+PATITO_STARTER_ENV_FILE=./my-env.env \
   docker compose -f docker/compose.yml up --build
 ```
 
-El ambiente de prueba trae estas cuentas:
+The test environment comes with these accounts:
 
-| Rol | Usuario | Contraseña |
+| Role | User | Password |
 | --- | --- | --- |
-| Estudiante | `patito` | `patito` |
-| Administrador | `patitoAdmin` | `patitoAdmin` |
+| Student | `patito` | `patito` |
+| Administrator | `patitoAdmin` | `patitoAdmin` |
 
-No uses esas cuentas fuera del entorno local.
+Do not use these accounts outside your local environment.
 
-## Dependencias
+## Dependencies
 
-El entorno de `docker/compose.yml` levanta solamente esta web y su propia MariaDB de demostración. Sirve para trabajar en pantallas y flujos básicos.
+`docker/compose.yml` starts only this website and its own demo MariaDB. It is enough to work on pages and basic flows.
 
-Para probar la integración completa también hacen falta:
+To test the whole platform you also need:
 
-- `onlineJudgeAdmin-back` para las rutas nuevas de la API;
-- `core` para procesar envíos;
-- `patito-ide` para abrir el editor desde un problema;
-- `patito-lsp-server` para el autocompletado del IDE.
+- [`onlinejudgebo-admin-api`](https://github.com/OnlineJudgeBo/onlinejudgebo-admin-api) for the newer API routes;
+- [`patito-sandbox-kernel`](https://github.com/OnlineJudgeBo/patito-sandbox-kernel) to judge submissions;
+- [`patito-ide`](https://github.com/OnlineJudgeBo/patito-ide) to open the editor from a problem;
+- [`patito-ide-lsp-server`](https://github.com/OnlineJudgeBo/patito-ide-lsp-server) for autocomplete in the IDE.
+
+[`patito-production-deploy`](https://github.com/OnlineJudgeBo/patito-production-deploy) starts all of them together.
 
 ```bash
 docker compose up -d --build
 ```
 
-La web queda en <http://localhost:8082/oj/>. Compose inicia primero `patito-db` y espera su healthcheck.
+The website is at <http://localhost:8082/oj/>. Compose starts `patito-db` first and waits for its healthcheck.
 
-## Variables de entorno
+## Environment variables
 
-La aplicación lee primero `.env.local` y después `.env`.
+The application reads `.env.local` first and then `.env`.
 
-| Variable | Uso |
+| Variable | Use |
 | --- | --- |
-| `SITE_ID` | identificador del sitio actual |
-| `APP_ENV` | ambiente, por ejemplo `development` o `production` |
-| `APP_PREFIX_ROUTE` | prefijo de la web; normalmente `/oj` |
-| `APP_DOMAIN` | URL pública del cliente |
-| `APP_DOMAIN_ADMIN` | URL del panel administrativo |
-| `APP_DOMAIN_API` | URL de la API |
-| `THEME_TEMPLATE` | plantilla visual activa |
-| `DB_HOST`, `DB_NAME` | servidor y nombre de MariaDB |
-| `DB_USER`, `DB_PASS` | credenciales de MariaDB |
-| `JWT_ISS`, `JWT_AUD` | emisor y audiencia compartidos con la API |
-| `JWT_SECRET` | clave usada para firmar tokens |
-| `VIBE_IDE_BASE_URL` | URL pública de Patito IDE |
-| `VIBE_IDE_TOKEN_SECRET` | clave compartida para abrir el IDE |
-| `VIBE_IDE_TOKEN_TTL_SECONDS` | duración del enlace al IDE |
+| `SITE_ID` | id of the current site |
+| `APP_ENV` | environment, for example `development` or `production` |
+| `APP_PREFIX_ROUTE` | path prefix of the website; usually `/oj` |
+| `APP_DOMAIN` | public URL of the client |
+| `APP_DOMAIN_ADMIN` | URL of the admin panel |
+| `APP_DOMAIN_API` | URL of the API |
+| `THEME_TEMPLATE` | active theme |
+| `DB_HOST`, `DB_NAME` | MariaDB server and database name |
+| `DB_USER`, `DB_PASS` | MariaDB credentials |
+| `JWT_ISS`, `JWT_AUD` | issuer and audience shared with the API |
+| `JWT_SECRET` | key used to sign tokens |
+| `VIBE_IDE_BASE_URL` | public URL of Patito IDE |
+| `VIBE_IDE_TOKEN_SECRET` | shared key used to open the IDE |
+| `VIBE_IDE_TOKEN_TTL_SECONDS` | how long an IDE link is valid |
 
-Correo y Telegram son opcionales: `MAIL_USER_NAME`, `MAIL_PASSWORD`, `MAIL_SUBJECT`, `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` pueden quedar vacías si no se usan notificaciones.
+Email and Telegram are optional: `MAIL_USER_NAME`, `MAIL_PASSWORD`, `MAIL_SUBJECT`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` can stay empty if you do not use notifications.
 
-Usa secretos distintos en desarrollo y producción.
+Use different secrets in development and production.
 
-## Plantillas
+## Themes
 
-Las vistas están en `PatitoOnlineJudge/Presentation/Views/`. La plantilla se elige así:
+The views are in `PatitoOnlineJudge/Presentation/Views/`. The theme is chosen with:
 
 ```env
 THEME_TEMPLATE=patito
 ```
 
-Están disponibles `patito`, `itboliviamar`, `juezvirtual` y `jvbo`.
+The available themes are `patito`, `itboliviamar`, `juezvirtual` and `jvbo`.
 
-## Estructura del proyecto
+## Project structure
 
 ```text
 .
 ├── PatitoOnlineJudge/
-│   ├── Config/              carga del entorno
+│   ├── Config/              environment loading
 │   ├── Core/
-│   │   ├── Domain/          modelos y contratos
-│   │   └── Application/     servicios
-│   ├── Infrastructure/      repositorios e integraciones
+│   │   ├── Domain/          models and contracts
+│   │   └── Application/     services
+│   ├── Infrastructure/      repositories and integrations
 │   └── Presentation/
-│       ├── Controller/      controllers HTTP
-│       ├── Middleware/      sesión y permisos
-│       └── Views/           plantillas y módulos
-├── Legacy/                  constantes y traducciones antiguas
+│       ├── Controller/      HTTP controllers
+│       ├── Middleware/      session and permissions
+│       └── Views/           themes and modules
+├── Legacy/                  old constants and translations
 ├── public/
-│   ├── Routing/             rutas
-│   ├── assets/              CSS, JavaScript e imágenes
-│   └── index.php            entrada de la web
+│   ├── Routing/             routes
+│   ├── assets/              CSS, JavaScript and images
+│   └── index.php            website entry point
 ├── docker/
-│   ├── .env.example        entorno de demostración
-│   └── compose.yml         servicios locales
-├── docs/                    capturas e historia del proyecto
+│   ├── .env.example        demo environment
+│   └── compose.yml         local services
+├── docs/                    screenshots and project history
 ├── composer.json
 └── README.md
 ```
 
-Para trabajar sin Docker se necesita PHP, Composer y las extensiones de MariaDB:
+To work without Docker you need PHP, Composer and the MariaDB extensions:
 
 ```bash
 composer install
 composer dump-autoload
 ```
 
-El document root del servidor debe apuntar a `public/`, no a la raíz del repositorio.
+The web server document root must point to `public/`, not to the repository root.
 
-## Historia del proyecto
+## Project history
 
-Patito comenzó en 2012 con pruebas de HUSTOJ para cursos y entrenamiento de programación competitiva en la UMSA. Desde entonces pasó por varias etapas de traducción, adaptación, despliegue y desarrollo propio.
+Patito started in 2012 at UMSA, for programming courses and competitive programming training. Since then it has gone through several stages of translation, adaptation, deployment and its own development.
 
-La historia completa, las personas que participaron y la línea de tiempo están en [`docs/HISTORY.md`](docs/HISTORY.md).
+The full history, the people involved and the timeline are in [`docs/HISTORY.md`](docs/HISTORY.md) (in Spanish).
 
-## Capturas
+## Screenshots
 
-### Inicio
+### Home
 
-La portada muestra los horarios, concursos activos y noticias del sitio.
+The home page shows the schedules, active contests and site news.
 
-![Página de inicio de Patito Online Judge](docs/home.png)
+![Patito Online Judge home page](docs/home.png)
 
-### Estado de los envíos
+### Submission status
 
-El listado se puede filtrar por usuario, problema, lenguaje y resultado.
+The list can be filtered by user, problem, language and result.
 
-![Listado de envíos y veredictos](docs/status.png)
+![Submission list and verdicts](docs/status.png)
 
 ### Patito IDE
 
-Desde un problema se puede abrir el editor, ejecutar casos de prueba y enviar la solución.
+From a problem you can open the editor, run test cases and submit the solution.
 
-![Editor de código de Patito IDE](docs/ide.png)
+![Patito IDE code editor](docs/ide.png)
 
-### Envío aceptado
+### Accepted submission
 
-![Confirmación de un envío aceptado](docs/ide-ac.png)
+![Accepted submission confirmation](docs/ide-ac.png)
 
-### Autocompletado LSP
+### LSP autocomplete
 
-![Autocompletado de Java dentro de Patito IDE](docs/ide-lsp.png)
+![Java autocomplete inside Patito IDE](docs/ide-lsp.png)
 
-## Licencia
+## License
 
 Apache License 2.0.
